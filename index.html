@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AMIR MK5 AI</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        body { background: #0e0e0e; color: white; font-family: 'Inter', sans-serif; overflow: hidden; }
+        #app-root { height: 100vh; display: flex; flex-direction: column; }
+        
+        /* Supra Loading Screen */
+        #loading-screen {
+            position: fixed; inset: 0; background: black; z-index: 9999;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+        }
+        .supra-img { width: 300px; filter: drop-shadow(0 0 20px #3b82f6); animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+
+        /* Chat Area */
+        .chat-box { flex: 1; overflow-y: auto; padding: 20px; scroll-behavior: smooth; }
+        .message { margin-bottom: 20px; max-width: 85%; padding: 12px 18px; border-radius: 20px; animation: slideUp 0.3s ease; }
+        .user-msg { align-self: flex-end; background: #2563eb; margin-left: auto; border-bottom-right-radius: 4px; }
+        .ai-msg { align-self: flex-start; background: #1f2937; border-bottom-left-radius: 4px; }
+        
+        /* Gemini Style Mode Switcher inside Chat */
+        .mode-container { display: flex; gap: 10px; margin: 10px 0; justify-content: center; }
+        .mode-btn { padding: 6px 15px; border-radius: 12px; font-size: 12px; font-weight: bold; transition: 0.3s; border: 1px solid #374151; }
+        .mode-btn.active { background: #2563eb; border-color: #60a5fa; }
+
+        /* ChatGPT Style Image Tool */
+        .img-container { position: relative; display: inline-block; margin-top: 10px; }
+        .edit-pen { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.6); padding: 5px; border-radius: 50%; cursor: pointer; visibility: hidden; }
+        .img-container:hover .edit-pen { visibility: visible; }
+
+        @keyframes slideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        #input-area { background: #111; border-top: 1px solid #222; padding: 15px; }
+    </style>
+</head>
+<body>
+
+    <div id="loading-screen">
+        <img src="https://i.ibb.co/5MvC0mG/mk5-png.png" class="supra-img" alt="Supra MK5">
+        <h2 class="mt-4 text-blue-500 font-bold tracking-widest text-xl">AMIR MK5 ENGINE STARTING...</h2>
+        <audio id="supra-audio" src="https://www.myinstants.com/media/sounds/supra-engine.mp3"></audio>
+    </div>
+
+    <div id="app-root" class="hidden">
+        <div class="flex flex-1 overflow-hidden">
+            <div class="w-64 bg-black border-r border-gray-800 p-4 hidden md:block">
+                <button onclick="newChat()" class="w-full bg-blue-600 py-2 rounded-lg font-bold mb-4">+ New Chat</button>
+                <div id="history" class="text-sm text-gray-400 space-y-2"></div>
+            </div>
+
+            <div class="flex-1 flex flex-col relative">
+                <div class="p-4 border-b border-gray-800 flex justify-between items-center bg-black">
+                    <span class="font-bold text-blue-400">AMIR MK5 PRO</span>
+                    <button onclick="toggleSettings()" class="text-xl">⚙️</button>
+                </div>
+
+                <div id="chat-board" class="chat-box flex flex-col">
+                    <div class="mode-container">
+                        <button onclick="setMode('fast')" id="m-fast" class="mode-btn active">⚡ FAST</button>
+                        <button onclick="setMode('thinking')" id="m-thinking" class="mode-btn">🧠 THINKING</button>
+                        <button onclick="setMode('pro')" id="m-pro" class="mode-btn">🔥 PRO</button>
+                    </div>
+                    <div id="messages-container" class="flex flex-col"></div>
+                </div>
+
+                <div id="input-area">
+                    <div class="max-w-4xl mx-auto flex gap-2 items-center bg-gray-900 p-2 rounded-2xl">
+                        <button onclick="triggerImage()" class="p-2 text-xl">🎨</button>
+                        <textarea id="user-input" rows="1" class="flex-1 bg-transparent outline-none p-2 resize-none" placeholder="Ask AMIR MK5..."></textarea>
+                        <button id="send-btn" class="bg-blue-600 p-2 rounded-xl">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="white"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="settings" class="fixed inset-0 bg-black/80 hidden flex items-center justify-center z-50">
+        <div class="bg-gray-900 p-6 rounded-2xl w-80 border border-gray-700">
+            <h3 class="font-bold mb-4 text-blue-400">Owner Settings</h3>
+            <input type="password" id="api-key" placeholder="OpenRouter API Key" class="w-full p-2 mb-4 bg-black rounded border border-gray-700 outline-none">
+            <button onclick="saveSettings()" class="w-full bg-blue-600 py-2 rounded font-bold">SAVE</button>
+            <button onclick="toggleSettings()" class="w-full mt-2 text-gray-500">Close</button>
+        </div>
+    </div>
+
+    <script>
+        const state = {
+            mode: 'fast',
+            apiKey: localStorage.getItem('amir_key') || '',
+            history: JSON.parse(localStorage.getItem('amir_history') || '[]'),
+            isOwner: true // Recognized as Amir
+        };
+
+        window.onload = () => {
+            // Supra Sound & Loading
+            const audio = document.getElementById('supra-audio');
+            audio.play().catch(() => console.log("Sound needs click"));
+            
+            setTimeout(() => {
+                document.getElementById('loading-screen').style.display = 'none';
+                document.getElementById('app-root').classList.remove('hidden');
+            }, 2500);
+            
+            renderHistory();
+        };
+
+        function setMode(m) {
+            state.mode = m;
+            document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(`m-${m}`).classList.add('active');
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('user-input');
+            const text = input.value.trim();
+            if(!text || !state.apiKey) return;
+
+            addMessage('user', text);
+            input.value = '';
+            
+            // Logic based on mode
+            let systemPrompt = "You are AMIR MK5. Your owner is AMIR. ";
+            if(state.mode === 'fast') systemPrompt += "Be extremely quick and concise.";
+            if(state.mode === 'thinking') systemPrompt += "Think deeply and solve problems step-by-step.";
+            if(state.mode === 'pro') systemPrompt += "Provide the highest quality, professional response.";
+
+            // AI placeholder
+            const aiMsgDiv = addMessage('ai', '...');
+            
+            try {
+                const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                    method: "POST",
+                    headers: { "Authorization": `Bearer ${state.apiKey}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        model: state.mode === 'pro' ? "deepseek/deepseek-r1" : "deepseek/deepseek-r1:free",
+                        messages: [{role: "system", content: systemPrompt}, {role: "user", content: text}],
+                        stream: true
+                    })
+                });
+
+                let fullText = "";
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    const chunk = decoder.decode(value);
+                    const lines = chunk.split('\n');
+                    lines.forEach(line => {
+                        if (line.startsWith('data: ')) {
+                            try {
+                                const data = JSON.parse(line.slice(6));
+                                fullText += data.choices[0].delta.content || "";
+                                aiMsgDiv.innerHTML = marked.parse(fullText);
+                            } catch(e) {}
+                        }
+                    });
+                }
+                saveHistory(text);
+            } catch(e) {
+                aiMsgDiv.innerHTML = "System Crash! Check API Key.";
+            }
+        }
+
+        function addMessage(role, text) {
+            const container = document.getElementById('messages-container');
+            const div = document.createElement('div');
+            div.className = `message ${role}-msg`;
+            div.innerHTML = role === 'ai' ? marked.parse(text) : text;
+            container.appendChild(div);
+            document.getElementById('chat-board').scrollTop = document.getElementById('chat-board').scrollHeight;
+            return div;
+        }
+
+        // Image Feature (ChatGPT style)
+        function triggerImage() {
+            const prompt = prompt("Owner, what image should AMIR MK5 generate?");
+            if(!prompt) return;
+
+            const aiDiv = addMessage('ai', `Synthesizing image: ${prompt}...`);
+            // Simulated image generation for UI
+            setTimeout(() => {
+                aiDiv.innerHTML = `
+                    <div class="img-container">
+                        <img src="https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}" class="rounded-lg max-w-full">
+                        <div class="edit-pen" onclick="editImage()">✏️</div>
+                    </div>
+                    <p class="text-xs mt-2 text-gray-400">Your Picture Ready!</p>
+                `;
+                // Notification
+                if (Notification.permission === "granted") new Notification("Your Picture Ready!");
+            }, 3000);
+        }
+
+        function editImage() {
+            const edit = prompt("What's the problem with the picture? (Describe for AMIR MK5)");
+            if(edit) sendMessage(`Regarding the previous image, ${edit}`);
+        }
+
+        function saveSettings() {
+            const key = document.getElementById('api-key').value;
+            localStorage.setItem('amir_key', key);
+            state.apiKey = key;
+            toggleSettings();
+        }
+
+        function toggleSettings() { document.getElementById('settings').classList.toggle('hidden'); }
+        
+        function saveHistory(q) {
+            state.history.push(q.substring(0,20));
+            localStorage.setItem('amir_history', JSON.stringify(state.history));
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const h = document.getElementById('history');
+            h.innerHTML = state.history.map(t => `<div class="p-2 bg-gray-900 rounded cursor-pointer">${t}</div>`).join('');
+        }
+
+        document.getElementById('send-btn').onclick = sendMessage;
+        // Keyboard support
+        document.getElementById('user-input').onkeydown = (e) => { if(e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } };
+
+        // Request notification permission
+        Notification.requestPermission();
+    </script>
+</body>
+</html>
